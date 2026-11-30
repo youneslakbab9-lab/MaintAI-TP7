@@ -11,12 +11,12 @@
 
 Où se trouve votre fichier `ci.yml` dans le dépôt (chemin complet depuis la racine) ?
 
-…
+.github/workflows/ci.yml
 
 Dernière ligne de `python -m pytest` après la mise en place :
 
 ```
-(collez ici)
+8 failed, 42 passed, 4 warnings in 94.31s (0:01:34)
 ```
 
 ## 2. Sprint 1 : le fichier ci.yml
@@ -24,49 +24,117 @@ Dernière ligne de `python -m pytest` après la mise en place :
 Votre fichier `ci.yml` (les deux jobs) :
 
 ```yaml
-(collez ici)
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - run: pip install -e .
+
+      - run: ruff check maintai tests ui
+
+      - run: python -m maintai.dataset
+
+      - run: python -m maintai.train
+
+      - run: python -m pytest
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: maintai-modele
+          path: |
+            models/
+            data/sensors.csv
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: docker build -t maintai:ci .
+
+      - name: Publier l'image (tags v* seulement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/maintai:${GITHUB_REF_NAME}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag maintai:ci "$IMAGE"
+          docker push "$IMAGE"
+          echo "Image publiée : $IMAGE"
 ```
 
 Le premier run de la pull request :
 
 | Question | Réponse |
 |---|---|
-| lien du run (onglet Actions) | |
-| durée | |
-| étape en échec | |
-| étapes et job « skipped » | |
-| tests en échec (journal de l'étape rouge) | |
+| lien du run (onglet Actions) | https://github.com/youneslakbab9-lab/MaintAI-TP7/actions |
+| durée | 1 minute et 8 secondes |
+| étape en échec | Run python -m pytest |
+| étapes et job « skipped » |L'étape de sauvegarde de l'artefact maintai-modele et le job image doivent être ignorés après l'échec des tests. Le job image dépend du job test grâce à l'instruction needs: test.  |
+| tests en échec (journal de l'étape rouge) | Les tests locaux identifient cinq échecs dans tests/test_monitoring.py, concernant la journalisation des requêtes, les statistiques, l'enregistrement des prédictions et la détection de dérive. |
 
 **Piège.** Avec `ci.yml` resté dans `TP/TP7/.github/workflows/`, que montre l'onglet Actions ? Pourquoi ?
 
-…
+L'onglet Actions ne montre aucune exécution de ce workflow, car GitHub Actions recherche les fichiers de workflow uniquement dans le dossier .github/workflows/ situé à la racine du dépôt.
 
 Pourquoi ne faut-il pas fusionner une pull request rouge ?
 
-…
+Une pull request rouge indique qu'une étape de l'intégration continue a échoué. La fusion risque donc d'introduire du code défectueux dans la branche principale main. Il faut corriger les erreurs et obtenir un pipeline vert avant de fusionner.
 
 ## 3. Sprint 2 : surveiller
 
 Trois lignes de `docker compose logs api` :
 
 ```
-(collez ici)
+026-11-30 10:40:27,331 INFO POST /v1/predict 200 55.2 ms
+2026-11-30 10:40:27,444 INFO POST /v1/predict 200 108.7 ms
+2026-11-30 10:41:07,352 INFO GET /stats 200 1.6 ms
 ```
 
 Réponse de `GET /stats` après vos essais :
 
 ```
-(collez ici)
+{"requests":107,"errors":0,"mean_latency_ms":59.9,"by_status":{"200":105,"401":1,"404":1}}
 ```
 
 | Relevés envoyés | Commande | Sortie de `python -m maintai.drift` (variable, écart) | Code de sortie |
 |---|---|---|---|
-| normaux | `simulate --key ...` | | |
-| puis plus chauds | `simulate --key ... --hotter 15 --seed 2` | | |
+| normaux | `simulate --key ...` |temperature_c : 0.01, vibration_mm_s : 0.03, load_pct : 0.04, runtime_hours : 0.10. Pas de dérive. | 0 |
+| puis plus chauds | `simulate --key ... --hotter 15 --seed 2` |temperature_c : 0.77 (DÉRIVE), vibration_mm_s : 0.01, load_pct : 0.05, runtime_hours : 0.12. | 1 |
 
 Le run de la pull request après le sprint 2 : lien, durée, résultat.
 
-…
+Lien : https://github.com/youneslakbab9-lab/MaintAI-TP7/actions
+
+Run : TP7 #2.
+
+Durée totale : 2 min 22 s.
+
+Job test : 1 min 25 s.
+
+Job image : 52 s.
+
+Résultat : Success.
+
+Artefact généré : maintai-modele (45,5 Ko).
+
+Tests locaux : 50 passed, 4 warnings in 65.31s.
 
 ## 4. Sprint 3 : publier et déployer
 
